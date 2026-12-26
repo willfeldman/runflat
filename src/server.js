@@ -8,7 +8,7 @@ const HELP = {
     'POST /route': 'The same, with a JSON body: { "stops": [{ "lat", "lng", "radius"? }], ...options }',
     'GET /region': 'The area this server covers',
   },
-  options: 'loop, stairs, trails, avoid, maxDetour, maxRoutes, climbPenalty, bypasses; format=gpx with route=<id>',
+  options: 'distance (loops of that many meters from the first stop), loop, stairs, trails, avoid, maxDetour, maxRoutes, climbPenalty, bypasses; format=gpx with route=<id>',
   docs: 'https://github.com/willfeldman/runflat-sf',
 };
 const MAX_BODY = 64 * 1024;
@@ -27,7 +27,7 @@ function fromQuery(q) {
     stops: parsePoints(q.get('stops') ?? ''), avoid: q.has('avoid') ? parsePoints(q.get('avoid')) : undefined,
     loop: flag('loop'), bypasses: flag('bypasses'),
     stairs: q.get('stairs') ?? undefined, trails: q.get('trails') ?? undefined,
-    maxDetour: number('maxDetour'), maxRoutes: number('maxRoutes'), climbPenalty: number('climbPenalty'),
+    distance: number('distance'), maxDetour: number('maxDetour'), maxRoutes: number('maxRoutes'), climbPenalty: number('climbPenalty'),
   };
 }
 

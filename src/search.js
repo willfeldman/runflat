@@ -81,3 +81,28 @@ export function solve(graph, stops, factor, climbPenalty) {
   arcs.reverse();
   return { arcs, cost, legEnds: legEnds.map((n) => arcs.length - n) };
 }
+
+/**
+ * Everywhere you can get to within `reach` meters of running, the easy way.
+ * @returns per node: length run, hill cost collected, and the arc used to arrive
+ */
+export function explore(graph, start, factor, climbPenalty, reach) {
+  const { first, next, head, hill, length } = graph;
+  const best = new Float64Array(graph.nodeCount).fill(Infinity);
+  const via = new Int32Array(graph.nodeCount).fill(-1);
+  const run = new Float32Array(graph.nodeCount).fill(Infinity), climb = new Float32Array(graph.nodeCount);
+  const heap = new Heap(), nodes = [];
+  best[start] = 0; run[start] = 0; heap.push(0, start);
+  while (heap.size) {
+    const [cost, node] = heap.pop();
+    if (cost > best[node]) continue;
+    nodes.push(node);
+    for (let arc = first[node]; arc !== -1; arc = next[arc]) {
+      const e = arc >> 1, to = head[arc], far = run[node] + length[e];
+      const total = cost + length[e] * factor[e] + climbPenalty * hill[arc];
+      if (far > reach || total >= best[to]) continue;
+      best[to] = total; via[to] = arc; run[to] = far; climb[to] = climb[node] + hill[arc]; heap.push(total, to);
+    }
+  }
+  return { nodes, run, climb, via };
+}

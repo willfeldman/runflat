@@ -1,13 +1,14 @@
 import { KIND } from './format.js';
 import { distance } from './geo.js';
 import { describe } from './describe.js';
+import { planLoops, avoidUsed } from './loops.js';
 import { solve } from './search.js';
 
 /** Meters of detour worth taking to avoid one meter of climbing, from "ignore hills" to "anything but hills". */
 const LADDER = [0, 3, 6, 10, 16, 25, 40, 65, 110];
 
 const DEFAULTS = {
-  loop: false, stairs: 'avoid', trails: 'allow', avoid: [],
+  loop: false, distance: null, stairs: 'avoid', trails: 'allow', avoid: [],
   maxDetour: 2, maxRoutes: 4, climbPenalty: null, bypasses: true,
 };
 
@@ -21,7 +22,8 @@ function check(options) {
     if (p.radius !== undefined && !(p.radius >= 0 && p.radius <= 5000)) bad(`${what}: radius must be 0 to 5000 meters.`);
   };
   if (!Array.isArray(o.stops)) bad('stops must be a list of { lat, lng } points.');
-  if (o.stops.length < 2) bad('Give at least two stops.');
+  if (o.distance !== null && !(o.distance >= 800 && o.distance <= 50000)) bad('distance must be 800 to 50000 meters.');
+  if (o.stops.length < 2 && !(o.distance && o.stops.length)) bad('Give at least two stops, or one stop and a distance.');
   if (o.stops.length > 25) bad('Give at most 25 stops.');
   o.stops.forEach((p, i) => place(p, `Stop ${i + 1}`));
   if (!Array.isArray(o.avoid) || o.avoid.length > 50) bad('avoid must be a list of at most 50 { lat, lng, radius } areas.');
@@ -57,17 +59,7 @@ function find(graph, stops, factor, climbPenalty, loop) {
   if (!loop) return solve(graph, stops, factor, climbPenalty)?.arcs ?? null;
   const out = solve(graph, stops, factor, climbPenalty);
   if (!out) return null;
-  const CELL = 0.0004; // ~40 m, so the far sidewalk of the same street counts as the same street
-  const key = ([lat, lng]) => Math.round(lat / CELL) * 1e6 + Math.round((lng * 0.79) / CELL);
-  const used = new Set();
-  for (const arc of out.arcs) {
-    const { shape } = graph.lines[arc >> 1];
-    for (let i = 1; i < shape.length; i++) {
-      const n = Math.ceil(distance(...shape[i - 1], ...shape[i]) / 20) || 1;
-      for (let k = 0; k <= n; k++) used.add(key([0, 1].map((c) => shape[i - 1][c] + ((shape[i][c] - shape[i - 1][c]) * k) / n)));
-    }
-  }
-  const fresh = factor.map((f, e) => (used.has(key(graph.middle(e))) ? f * 2.5 : f));
+  const fresh = avoidUsed(graph, out.arcs, factor);
   const last = out.arcs.length ? graph.head[out.arcs.at(-1)] : stops[0][0];
   const first = out.arcs.length ? graph.tail(out.arcs[0]) : stops[0][0];
   const home = solve(graph, [[last], [first]], fresh, climbPenalty);
@@ -145,6 +137,8 @@ function addBypasses(graph, route, arcs, search) {
  * @param {{lat:number,lng:number,radius?:number}[]} options.stops in running order. A stop with a
  *   radius (meters) is an area: the route passes through it wherever is easiest.
  * @param {boolean} [options.loop] finish back at the start, on different streets where possible
+ * @param {number|null} [options.distance] meters. Plans loops of about this length that start and
+ *   finish at the first stop and pass through any others. One stop is enough.
  * @param {{lat:number,lng:number,radius?:number}[]} [options.avoid] areas to stay out of
  * @param {'avoid'|'allow'} [options.stairs]
  * @param {'avoid'|'allow'} [options.trails] unpaved paths
@@ -171,6 +165,12 @@ export function plan(graph, options) {
     });
     const sets = stops.map((s) => s.nodes);
     const factor = terrain(graph, o);
+    const answer = (routes) => ({ region: graph.meta.name, stops: stops.map((s) => s.place), routes, notes, attribution: graph.meta.attribution });
+    if (o.distance) {
+      const routes = planLoops(graph, sets, factor, o, notes);
+      if (!routes.length) throw new RouteError('No loop starts there. Try a spot on a through street.');
+      return answer(routes);
+    }
     const search = (penalty, blocked) => {
       if (!blocked) return find(graph, sets, factor, penalty, o.loop);
       const f = factor.slice();
@@ -210,7 +210,7 @@ export function plan(graph, options) {
       if (o.bypasses) addBypasses(graph, r, arcsOf.get(r), search);
       if (o.stairs === 'avoid' && r.stairs > 10) notes.push(`The ${r.id} route still has ${r.stairs} m of stairs.`);
     }
-    return { region: graph.meta.name, stops: stops.map((s) => s.place), routes, notes, attribution: graph.meta.attribution };
+    return answer(routes);
   } finally {
     graph.reset();
   }

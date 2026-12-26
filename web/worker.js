@@ -14,6 +14,6 @@ onmessage = async ({ data: { id, options } }) => {
     if (id !== newest) return;
     postMessage({ id, result: plan({ ...options, bypasses: false }) });
     await pause();
-    if (id === newest) postMessage({ id, result: plan(options), refined: true }); // adds ways around each hill
+    if (id === newest && !options.distance) postMessage({ id, result: plan(options), refined: true }); // adds ways around each hill
   } catch (err) { postMessage({ id, error: err.message }); }
 };

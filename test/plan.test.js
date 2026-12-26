@@ -86,6 +86,31 @@ test('a loop comes home mostly on different streets', () => {
   assert.ok(repeat / r.coordinates.length < 0.3, `${repeat} of ${r.coordinates.length} points repeat`);
 });
 
+test('loops by distance: right length, back at the start, little repeated, and different from each other', () => {
+  const NOE = at(37.7502, -122.4337);
+  for (const [start, miles] of [[FERRY, 4], [NOE, 4], [at(37.7535, -122.49), 5], [at(37.76, -122.4), 13.1]]) {
+    const goal = miles * 1609.344, { routes } = sf.plan({ stops: [start], distance: goal });
+    assert.ok(routes.length >= 2, `${routes.length} loops`);
+    assert.equal(routes.filter((r) => r.recommended).length, 1);
+    assert.equal(new Set(routes.map((r) => r.id)).size, routes.length);
+    assert.ok(routes.every((r) => r.gain >= routes.find((x) => x.id === 'flattest').gain));
+    for (const r of routes) {
+      assert.deepEqual(r.coordinates[0], r.coordinates.at(-1));
+      assert.ok(Math.abs(r.distance / goal - 1) <= 0.12, `${r.distance} m for ${goal}`);
+      assert.ok(r.repeated < r.distance * 0.25, `${r.repeated} m repeated`);
+    }
+  }
+  assert.ok(sf.plan({ stops: [FERRY], distance: 6437 }).routes[0].gain < 20, 'the waterfront is flat');
+});
+
+test('a loop by distance still goes through the other stops, or says why it is longer', () => {
+  const { routes, notes } = sf.plan({ stops: [CHURCH, PANHANDLE], distance: 9656 });
+  assert.equal(notes.length, 0);
+  for (const r of routes) assert.ok(r.coordinates.some(([lng, lat]) => distance(lat, lng, PANHANDLE.lat, PANHANDLE.lng) < 60));
+  const far = sf.plan({ stops: [CHURCH, at(37.7694, -122.51)], distance: 4000 });
+  assert.equal(far.routes.length, 1); assert.match(far.notes[0], /at least/); assert.ok(far.routes[0].distance > 8000);
+});
+
 test('climbs add up, and going around one really is less climbing', () => {
   const { routes } = sf.plan({ stops: [UNION, WHARF] });
   let checked = 0;
@@ -112,6 +137,7 @@ test('planning leaves no trace: same question, same answer', () => {
   const first = ask();
   sf.plan({ stops: [FERRY, PANHANDLE] });
   assert.throws(() => sf.plan({ stops: [FERRY, at(37.7, -122.9)] }), RouteError);
+  sf.plan({ stops: [FERRY], distance: 5000 });
   assert.equal(ask(), first);
 });
 
@@ -125,6 +151,7 @@ test('bad input gets a clear message', () => {
   const bad = (options, pattern) => assert.throws(() => sf.plan(options), (e) => e instanceof RouteError && pattern.test(e.message));
   bad({}, /list/); bad({ stops: [FERRY] }, /two stops/); bad({ stops: [FERRY, { lat: 'x', lng: 1 }] }, /Stop 2/);
   bad({ stops: [FERRY, at(40, -74)] }, /isn't near/); bad({ stops: [FERRY, FERRY] }, /same place/);
+  bad({ stops: [FERRY], distance: 100 }, /800/); bad({ stops: [], distance: 5000 }, /two stops/);
   bad({ stops: [FERRY, WHARF], stairs: 'maybe' }, /stairs/); bad({ stops: [FERRY, WHARF], maxDetour: 0 }, /maxDetour/);
 });
 

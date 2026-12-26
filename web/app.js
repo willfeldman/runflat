@@ -32,7 +32,11 @@ const DOWN = '#8ba3ad';
 const colorOf = (g) => (g < -0.03 ? DOWN : BANDS.find(([max]) => g < max)[1]);
 const NAMES = { direct: 'Most direct', balanced: 'Balanced', flattest: 'Flattest', best: 'Best route', 'option-1': 'In between', 'option-2': 'In between' };
 
+const loopMiles = () => { const n = Number($('distance').value); return n >= 0.5 && n <= 30 ? n : null; };
+const enough = () => state.stops.length > 1 || (state.stops.length === 1 && loopMiles());
+
 const EXAMPLES = [
+  ['A flat 4 miles from the Ferry Building', 's=37.79550,-122.39370~Ferry Building&miles=4'],
   ['Church and Market to the Panhandle', 's=37.76790,-122.42910~Church and Market|37.77270,-122.45450~The Panhandle'],
   ['Union Square to Fisherman’s Wharf', 's=37.78790,-122.40750~Union Square|37.80800,-122.41770~Fisherman’s Wharf'],
   ['Ferry Building loop through Golden Gate Park', 's=37.79550,-122.39370~Ferry Building|37.77000,-122.46800,500~Golden Gate Park&loop=1'],
@@ -128,7 +132,7 @@ const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'modu
 let latest = 0, ready = false;
 worker.onerror = () => status('The route planner could not start. Try a current version of your browser.', true);
 worker.onmessage = ({ data }) => {
-  if (data.ready) { ready = true; if (state.stops.length < 2) invite(); return; }
+  if (data.ready) { ready = true; if (!enough()) invite(); return; }
   if (data.failed) return status(`${data.failed} Reload to try again.`, true);
   if (data.id !== latest) return; // an older request finished late
   if (data.error) { state.result = state.route = null; status(data.error, true); return render(); }
@@ -146,19 +150,22 @@ worker.onmessage = ({ data }) => {
 function changed() {
   drawStops(); drawStopList(); save();
   latest++;
-  if (state.stops.length < 2) { state.result = state.route = null; render(); return invite(); }
+  if (!enough()) { state.result = state.route = null; render(); return invite(); }
   status(ready ? 'Finding routes…' : 'Loading the San Francisco map…');
   worker.postMessage({ id: latest, options: {
     stops: state.stops.map(({ lat, lng, radius }) => ({ lat, lng, radius })), avoid: state.avoid,
-    loop: $('loop').checked, stairs: $('stairs').checked ? 'allow' : 'avoid', trails: $('trails').checked ? 'allow' : 'avoid',
+    loop: $('loop').checked, distance: loopMiles() && loopMiles() * 1609.344, stairs: $('stairs').checked ? 'allow' : 'avoid', trails: $('trails').checked ? 'allow' : 'avoid',
   } });
 }
 
 function status(text, error = false) { $('status').className = error ? 'error' : ''; $('status').replaceChildren(text); }
 function invite() {
-  if (state.stops.length) return status('Add one more place to see routes.');
+  if (state.stops.length) {
+    status('Add one more place, or run a loop from here: ');
+    return $('status').append(...[3, 4, 6, 8].map((n) => h('button', { type: 'button', className: 'chip', onclick: () => { $('distance').value = n; changed(); } }, `${n} mi`)));
+  }
   status('');
-  $('status').append('Pick two or more places to run between, or try one of these:', ...EXAMPLES.map(([name, hash]) =>
+  $('status').append('Pick two or more places to run between, or one place and a loop length. Or try one of these:', ...EXAMPLES.map(([name, hash]) =>
     h('button', { type: 'button', className: 'plain', style: 'display:block', onclick: () => { restore(hash); changed(); } }, name)));
 }
 
@@ -168,7 +175,7 @@ function setAvoiding(on) {
   $('avoid').textContent = on ? 'Tap the map to place it' : 'Avoid an area';
 }
 $('avoid').onclick = () => setAvoiding(!state.avoiding);
-for (const id of ['loop', 'stairs', 'trails']) $(id).onchange = changed;
+for (const id of ['loop', 'distance', 'stairs', 'trails']) $(id).onchange = changed;
 
 // ---------- stops ----------
 const SIZES = [['', 'Exact spot'], ['200', 'Within 0.1 mi'], ['500', 'Within 0.3 mi'], ['1000', 'Within 0.6 mi']];
@@ -224,12 +231,22 @@ function render() {
 }
 
 function drawCards() {
-  $('routes').replaceChildren(...(state.result?.routes ?? []).map((r) => {
+  $('routes').replaceChildren(...(state.result?.routes ?? []).map((r, i) => {
+    if (r.repeated !== undefined) return h('button', { type: 'button', className: 'route', ariaPressed: String(r === state.route), onclick: () => select(r) },
+      h('b', {}, `Loop ${i + 1}${r.recommended ? ' (suggested)' : ''}`), h('b', { className: 'num' }, `${miles(r.distance)}, ${feet(r.gain)} up`),
+      h('small', {}, mainStreets(r)), h('small', { className: 'num' }, `steepest ${pct(r.maxGrade)}`));
     const shorter = state.result.routes[0], extra = r.distance - shorter.distance, less = shorter.gain - r.gain;
     return h('button', { type: 'button', className: 'route', ariaPressed: String(r === state.route), onclick: () => select(r) },
       h('b', {}, (NAMES[r.id] ?? 'In between') + (r.recommended && r.id !== 'best' && r.id !== 'balanced' ? ' (suggested)' : '')), h('b', { className: 'num' }, `${miles(r.distance)}, ${feet(r.gain)} up`),
       h('small', {}, r === shorter ? 'Shortest way' : `${near(extra)} longer, ${Math.abs(less) < 3 ? 'less steep' : `${feet(Math.abs(less))} ${less > 0 ? 'less' : 'more'} climbing`}`), h('small', { className: 'num' }, `steepest ${pct(r.maxGrade)}`));
   }));
+}
+
+/** The few streets that best tell one loop from another. */
+function mainStreets(r) {
+  const total = {};
+  for (const { name, distance } of r.streets) if (!/^(Path|Trail|Alley|Sidewalk|Stairs)$/.test(name)) total[name] = (total[name] ?? 0) + distance;
+  return Object.entries(total).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name).join(', ');
 }
 
 function drawDetail() {
@@ -248,7 +265,7 @@ function drawDetail() {
   $('detail').replaceChildren(
     h('h2', {}, isDetour ? `Going around: ${miles(r.distance)}, ${feet(r.gain)} up` : 'What you’re signing up for'),
     isDetour ? h('button', { type: 'button', className: 'plain', onclick: () => select(state.result.routes.find((x) => x.recommended) ?? state.result.routes[0]) }, 'Back to the route choices') : '',
-    h('p', { className: 'soft' }, `Takes about as much energy as ${miles(r.flatEquivalent)} on flat ground.${r.steepDistance > 30 ? ` ${near(r.steepDistance)} of it is steep uphill (8% or more).` : ''}${r.stairs > 10 ? ` Includes ${near(r.stairs)} of stairs.` : ''}`),
+    h('p', { className: 'soft' }, `Takes about as much energy as ${miles(r.flatEquivalent)} on flat ground.${r.steepDistance > 30 ? ` ${near(r.steepDistance)} of it is steep uphill (8% or more).` : ''}${r.stairs > 10 ? ` Includes ${near(r.stairs)} of stairs.` : ''}${r.repeated > 100 ? ` ${near(r.repeated)} of it repeats streets you’ve already run.` : ''}`),
     chart(r), h('div', { id: 'readout' }),
     h('div', { className: 'legend' }, ...BANDS.map(([, color, name]) => h('span', {}, h('i', { style: `background:${color}` }), name)), h('span', {}, h('i', { style: `background:${DOWN}` }), 'Downhill')),
     h('h2', {}, r.climbs.length ? `${r.climbs.length} ${r.climbs.length === 1 ? 'hill' : 'hills'}` : 'No real hills'),
@@ -300,6 +317,7 @@ function save() {
   if (state.stops.length) parts.push(`s=${state.stops.map(point).join('|')}`);
   if (state.avoid.length) parts.push(`avoid=${state.avoid.map(point).join('|')}`);
   if ($('loop').checked) parts.push('loop=1');
+  if (loopMiles()) parts.push(`miles=${loopMiles()}`);
   if ($('stairs').checked) parts.push('stairs=1');
   if (!$('trails').checked) parts.push('trails=0');
   history.replaceState(null, '', parts.length ? `#${parts.join('&')}` : location.pathname);
@@ -312,7 +330,7 @@ function restore(hash) {
     return { lat, lng, radius: radius || undefined, label: label && decode(label) };
   }).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
   state.stops = points(q.s); state.avoid = points(q.avoid).map((p) => ({ ...p, radius: p.radius ?? 200 }));
-  $('loop').checked = q.loop === '1'; $('stairs').checked = q.stairs === '1'; $('trails').checked = q.trails !== '0';
+  $('loop').checked = q.loop === '1'; $('distance').value = q.miles ?? ''; $('stairs').checked = q.stairs === '1'; $('trails').checked = q.trails !== '0';
 }
 addEventListener('hashchange', () => { restore(location.hash.slice(1)); changed(); });
 

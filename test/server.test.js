@@ -16,6 +16,11 @@ test('GET and POST give the same plan', async () => {
   assert.ok(get.routes.length); assert.deepEqual(get, post);
 });
 
+test('loops by distance', async () => {
+  const { routes } = await (await fetch(`${base}/route?stops=37.7955,-122.3937&distance=6437`)).json();
+  assert.ok(routes.length && routes[0].distance > 5600 && routes[0].distance < 7300);
+});
+
 test('GPX download', async () => {
   const res = await fetch(`${base}/route?stops=${STOPS}&format=gpx&route=flattest`);
   assert.match(res.headers.get('content-type'), /gpx/); assert.match(await res.text(), /^<\?xml/);
@@ -38,6 +43,7 @@ test('command line', () => {
   const cli = fileURLToPath(new URL('../bin/runflat.js', import.meta.url));
   const out = execFileSync(process.execPath, [cli, ...STOPS.split('|')], { encoding: 'utf8' });
   assert.match(out, /FLATTEST {2}\(suggested\)/); assert.match(out, /Steiner Street/);
+  assert.match(execFileSync(process.execPath, [cli, '37.7955,-122.3937', '--distance', '4'], { encoding: 'utf8' }), /3\.\d+ mi|4\.\d+ mi/);
   const bad = spawnSync(process.execPath, [cli, '37.7,-122.4'], { encoding: 'utf8' });
   assert.equal(bad.status, 1); assert.match(bad.stderr, /two stops/);
 });

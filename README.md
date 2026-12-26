@@ -11,6 +11,7 @@ Ask for Church & Market to the Panhandle and it works out [the Wiggle](https://e
 - **Choices, not one answer.** You get up to four routes, from most direct to flattest, with what each one costs in distance and saves in climbing.
 - **Every hill spelled out.** Where it starts, how long, how much climbing, average and steepest grade, and what it would take to go around it. Sometimes the hill is worth it.
 - **Your path.** Run through exact spots or whole areas ("anywhere in this part of the park"), stay out of others, loop home on different streets, skip stairs or dirt.
+- **Or just a distance.** Ask for 4 miles from your door and it finds the flattest loops of about that length.
 - **Small.** No dependencies, no API keys, no routing server. The whole city, streets and elevation, is one 0.85 MB file, and most plans take well under a second. It runs in a browser tab, in Node, from the command line or as an HTTP API.
 
 ## Use it
@@ -37,6 +38,12 @@ BALANCED  (suggested)
   1.65 mi, 66 ft up, steepest 9%, feels like 1.60 mi on flat ground
   via Path > Stockton Street > Stockton Tunnel > Stockton Street > Columbus Avenue > Jones Street
   ...
+```
+
+For a loop, give one place and a distance in miles:
+
+```bash
+node bin/runflat.js 37.7955,-122.3937 --distance 4
 ```
 
 Add `--loop`, `--stairs`, `--no-trails`, `--avoid lat,lng,radius`, `--gpx run.gpx` for your watch, or `--json`. `--help` lists the rest.
@@ -74,8 +81,9 @@ const { routes } = plan({
 
 | Option | Default | |
 | --- | --- | --- |
-| `stops` | | Two or more `{ lat, lng }`, in running order. Add `radius` (meters) to make one an area to pass through. |
+| `stops` | | Two or more `{ lat, lng }`, in running order. One is enough with `distance`. Add `radius` (meters) to make one an area to pass through. |
 | `loop` | `false` | Finish at the start, on different streets where possible. |
+| `distance` | | Meters. Plans loops of about this length (800 to 50,000) that start and finish at the first stop and pass through any others. |
 | `avoid` | `[]` | `{ lat, lng, radius }` areas to stay out of. |
 | `stairs` | `"avoid"` | Or `"allow"`. |
 | `trails` | `"allow"` | Unpaved paths. Or `"avoid"`. |
@@ -83,6 +91,8 @@ const { routes } = plan({
 | `maxRoutes` | `4` | |
 | `climbPenalty` | | Get exactly one route at this tradeoff: meters of detour worth taking to avoid one meter of climbing. |
 | `bypasses` | `true` | Work out what going around each big climb would cost. Turn off for speed. |
+
+Loops usually land within 5% of the `distance` you ask for, and 12% at worst. If the stops alone need more than that, you get the shortest loop through them and a line in `notes`. Loops also have `repeated`, the meters run on a street already used, and don't have bypasses.
 
 `avoid`, `stairs` and `trails` are strong preferences, not walls: if the only way to a stop breaks one, you still get a route.
 
@@ -94,7 +104,8 @@ Each route has `distance`, `gain`, `loss`, `maxGrade` (over 30 m), `steepDistanc
 2. **Elevation** comes from the USGS lidar survey, sampled every 10 m along every street. Bridges and tunnels are interpolated between their ends, so the Golden Gate Bridge is a bridge and the Stockton Tunnel is flat.
 3. **Search** is Dijkstra's algorithm where a stretch costs its length plus a penalty for climbing. Steep climbing counts for more: past 6% the penalty grows, and at 12% each foot counts double. Running it at nine penalty levels gives the range from direct to flattest. Routes that are both longer and hillier than another are dropped.
 4. **The suggestion** is the route that's shortest if each foot of climbing counts as 12 ft of running.
-5. **"Feels like"** distance uses [Minetti's measurements](https://doi.org/10.1152/japplphysiol.01177.2001) of the energy cost of running on slopes.
+5. **Loops** go out through the easiest far points in each of twelve directions and come home on other streets, stretched or shrunk until the length is right. The flattest ones that don't mostly overlap are the ones you see.
+6. **"Feels like"** distance uses [Minetti's measurements](https://doi.org/10.1152/japplphysiol.01177.2001) of the energy cost of running on slopes.
 
 ## Limits
 
