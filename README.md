@@ -102,7 +102,7 @@ Each route has `distance`, `gain`, `loss`, `maxGrade` (over 30 m), `steepDistanc
 
 1. **Streets** come from OpenStreetMap: about 85,000 junctions and 134,000 stretches of street, path, trail and stairs.
 2. **Elevation** comes from the USGS lidar survey, sampled every 10 m along every street. Bridges and tunnels are interpolated between their ends, so the Golden Gate Bridge is a bridge and the Stockton Tunnel is flat.
-3. **Search** is Dijkstra's algorithm where a stretch costs its length plus a penalty for climbing. Steep climbing counts for more: past 6% the penalty grows, and at 12% each foot counts double. Running it at nine penalty levels gives the range from direct to flattest. Routes that are both longer and hillier than another are dropped.
+3. **Search** uses A* to reach a point and Dijkstra’s algorithm to reach every possible entrance to an area. A stretch costs its length adjusted for terrain plus a penalty for climbing. Steep climbing counts for more: past 6% the penalty grows, and at 12% each foot counts double. Running it at nine penalty levels gives the range from direct to flattest. Routes that are both longer and hillier than another are dropped.
 4. **The suggestion** is the route that's shortest if each foot of climbing counts as 12 ft of running.
 5. **Loops** go out through the easiest far points in each of twelve directions and come home on other streets, stretched or shrunk until the length is right. The flattest ones that don't mostly overlap are the ones you see.
 6. **"Feels like"** distance uses [Minetti's measurements](https://doi.org/10.1152/japplphysiol.01177.2001) of the energy cost of running on slopes.

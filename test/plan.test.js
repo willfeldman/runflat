@@ -91,6 +91,7 @@ test('loops by distance: right length, back at the start, little repeated, and d
   for (const [start, miles] of [[FERRY, 4], [NOE, 4], [at(37.7535, -122.49), 5], [at(37.76, -122.4), 13.1]]) {
     const goal = miles * 1609.344, { routes } = sf.plan({ stops: [start], distance: goal });
     assert.ok(routes.length >= 2, `${routes.length} loops`);
+    if (start === FERRY) assert.ok(routes[0].gain < 20, 'the waterfront is flat');
     assert.equal(routes.filter((r) => r.recommended).length, 1);
     assert.equal(new Set(routes.map((r) => r.id)).size, routes.length);
     assert.ok(routes.every((r) => r.gain >= routes.find((x) => x.id === 'flattest').gain));
@@ -100,7 +101,6 @@ test('loops by distance: right length, back at the start, little repeated, and d
       assert.ok(r.repeated < r.distance * 0.25, `${r.repeated} m repeated`);
     }
   }
-  assert.ok(sf.plan({ stops: [FERRY], distance: 6437 }).routes[0].gain < 20, 'the waterfront is flat');
 });
 
 test('a loop by distance still goes through the other stops, or says why it is longer', () => {
@@ -133,7 +133,7 @@ test('two stops on one block stay on that block', () => {
 });
 
 test('planning leaves no trace: same question, same answer', () => {
-  const ask = () => JSON.stringify(sf.plan({ stops: [CHURCH, WHARF, UNION], loop: true }));
+  const ask = () => JSON.stringify(sf.plan({ stops: [FERRY, WHARF, UNION], loop: true }));
   const first = ask();
   sf.plan({ stops: [FERRY, PANHANDLE] });
   assert.throws(() => sf.plan({ stops: [FERRY, at(37.7, -122.9)] }), RouteError);
@@ -175,7 +175,9 @@ test('effort: flat is 1, uphill costs more, a gentle downhill costs less', () =>
 });
 
 test('GPX has every point and escapes names', () => {
-  const [r] = sf.plan({ stops: [CHURCH, PANHANDLE], bypasses: false }).routes, gpx = toGPX(r, 'A & <B>');
+  const r = { profile: [[0, 15, -122.4, 37.7], [10, 16, -122.4, 37.7001], [20, 14, -122.4, 37.7002]] };
+  const gpx = toGPX(r, 'A & <B>');
   assert.equal(gpx.match(/<trkpt/g).length, r.profile.length);
+  assert.ok(gpx.includes('<trkpt lat="37.7001" lon="-122.4"><ele>16</ele></trkpt>'));
   assert.ok(gpx.includes('<name>A &#38; &#60;B&#62;</name>'));
 });
