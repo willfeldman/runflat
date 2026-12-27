@@ -155,6 +155,8 @@ Each route has `distance`, `gain`, `loss`, `maxGrade` (over 30 m), `steepDistanc
 
 ## Map requests and privacy
 
+Choose the star beside a search result or stop to save a favorite. Tap its shortcut to add it to a route, or use the three dots to rename or remove it. Names and coordinates stay in this browser’s local storage on the planner’s host. Shared route links include the stop coordinates and omit your private nicknames.
+
 The map page uses [MapLibre](https://maplibre.org) and requests visible tiles from [OpenFreeMap](https://openfreemap.org). Place searches send the search text and a rounded map center to [Photon](https://photon.komoot.io). Numeric coordinate pairs are handled locally. A shared link contains your stops and route settings.
 
 Downloading a local map sends a bounding box to [Overpass](https://overpass-api.de/) and tile coordinates to [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/). Automatic requests round the box outwards. Providers can see your IP address and the general area. Changing stops can trigger another download until you clear the route.

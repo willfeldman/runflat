@@ -22,6 +22,7 @@
       <input id="query" type="search" placeholder="Search anywhere or tap the map" autocomplete="off" aria-label="Add a place">
       <ul id="results" hidden></ul>
     </form>
+    <div id="favorites" role="group" aria-label="Favorite places" hidden></div>
     <ol id="stops"></ol>
     <div id="options">
       <label><input type="checkbox" id="loop"> Finish at the start</label>
@@ -36,6 +37,23 @@
   </section>
   <div id="map" aria-label="Map"></div>
 </main>
+<dialog id="favorite-editor" aria-labelledby="favorite-title" aria-describedby="favorite-note">
+  <form id="favorite-form" autocomplete="off">
+    <h2 id="favorite-title">New favorite</h2>
+    <p id="favorite-coordinates" class="soft"></p>
+    <label for="favorite-name">Name</label>
+    <input id="favorite-name" type="text" maxlength="64" placeholder="Name this place" required autofocus>
+    <button type="button" class="chip">Home</button>
+    <button type="button" class="chip">Work</button>
+    <p id="favorite-note">Saved in this browser on <span id="favorite-host"></span>. Shared routes include the coordinates but leave out your nickname.</p>
+    <p id="favorite-error" role="alert"></p>
+    <div class="actions">
+      <button id="favorite-cancel" type="button">Cancel</button>
+      <button class="main" type="submit">Save</button>
+    </div>
+    <button type="button" id="favorite-remove" class="plain" hidden>Remove from favorites</button>
+  </form>
+</dialog>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script type="module" src="web/app.js"></script>
 </body>

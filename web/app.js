@@ -1,3 +1,4 @@
+import { FAVORITES_KEY, favoriteStop, findFavorite, readFavorites, updateFavorites } from './favorites.js';
 import { toGPX } from '../src/gpx.js';
 import { regions } from '../src/regions.js';
 
@@ -90,7 +91,7 @@ async function drawStops() {
   markers.forEach((m) => m.remove());
   const pin = (p, el) => {
     const m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([p.lng, p.lat]).addTo(map);
-    m.on('dragend', () => { const { lat, lng } = m.getLngLat().wrap(); Object.assign(p, { lat, lng, label: undefined }); changed(); });
+    m.on('dragend', () => { const { lat, lng } = m.getLngLat().wrap(); Object.assign(p, { lat, lng, label: undefined, street: undefined }); changed(); });
     el.addEventListener('click', (e) => e.stopPropagation());
     return m;
   };
@@ -213,6 +214,84 @@ function setAvoiding(on) {
 $('avoid').onclick = () => setAvoiding(!state.avoiding);
 for (const id of ['loop', 'distance', 'stairs', 'trails']) $(id).onchange = changed;
 
+// ---------- favorite places ----------
+const editor = $('favorite-editor'), nameField = $('favorite-name');
+let favorites = [], editing;
+function refreshFavorites() {
+  try { favorites = readFavorites(); } catch { favorites = []; }
+  drawFavorites();
+}
+
+function star(filled) {
+  const icon = s('svg', { viewBox: '0 0 24 24', width: 19, height: 19, 'aria-hidden': true });
+  icon.append(s('path', { d: 'M12 2.6 15 9l7 .9-5.1 4.8 1.3 6.8-6.2-3.3-6.2 3.3 1.3-6.8L2 9.9 9 9Z',
+    fill: filled ? 'currentColor' : 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linejoin': 'round' }));
+  return icon;
+}
+
+function starButton(point, name) {
+  const saved = findFavorite(favorites, point);
+  const title = saved ? `Edit favorite ${saved.name}` : `Add ${name} to favorites`;
+  return h('button', { type: 'button', className: 'icon star', title, ariaLabel: title,
+    onclick: () => editFavorite(saved ?? point) }, star(!!saved));
+}
+
+function drawFavorites() {
+  $('favorites').hidden = !favorites.length;
+  $('favorites').replaceChildren(...favorites.map(place => {
+    const use = h('button', { type: 'button', title: place.name, ariaLabel: `Use ${place.name} as a stop`, onclick: () => {
+      resetSearch();
+      setAvoiding(false);
+      addStop(favoriteStop(place));
+    } }, star(true), h('span', {}, place.name));
+    const title = `Edit favorite ${place.name}`;
+    const edit = h('button', { type: 'button', title, ariaLabel: title, onclick: () => editFavorite(place) }, '•••');
+    return h('div', { className: 'favorite' }, use, edit);
+  }));
+}
+
+function editFavorite(place) {
+  editing = place;
+  $('favorite-title').textContent = place.name ? 'Edit favorite' : 'New favorite';
+  $('favorite-coordinates').textContent = `${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}`;
+  $('favorite-remove').hidden = !place.name;
+  $('favorite-error').textContent = '';
+  nameField.value = (place.name ?? place.label ?? place.street ?? '').slice(0, nameField.maxLength);
+  editor.showModal();
+  nameField.select();
+}
+
+function storeFavorite(name) {
+  if (name === '') {
+    $('favorite-error').textContent = 'Give this place a name.';
+    return nameField.focus();
+  }
+  try { favorites = updateFavorites(editing, name); }
+  catch {
+    $('favorite-error').textContent = 'Couldn’t update favorites. Make sure this browser allows site storage.';
+    return;
+  }
+  editor.close();
+  resetSearch();
+  drawFavorites();
+  drawStopList();
+  const index = favorites.indexOf(findFavorite(favorites, editing));
+  const chip = $('favorites').children[index];
+  (chip?.firstElementChild ?? $('query')).focus();
+}
+
+$('favorite-form').onsubmit = e => { e.preventDefault(); storeFavorite(nameField.value.trim()); };
+$('favorite-cancel').onclick = () => editor.close();
+$('favorite-remove').onclick = () => storeFavorite(null);
+$('favorite-host').textContent = location.host;
+for (const button of editor.querySelectorAll('.chip')) {
+  button.onclick = () => { nameField.value = button.textContent; nameField.focus(); };
+}
+window.addEventListener('storage', e => {
+  if (e.key === FAVORITES_KEY || e.key === null) { refreshFavorites(); drawStopList(); $('results').hidden = true; }
+});
+refreshFavorites();
+
 // ---------- stops ----------
 const SIZES = [['', 'Exact spot'], ['200', 'Within 0.1 mi'], ['500', 'Within 0.3 mi'], ['1000', 'Within 0.6 mi']];
 const AVOID_SIZES = [['100', '0.1 mi wide'], ['200', '0.25 mi wide'], ['500', '0.6 mi wide'], ['1000', '1.2 mi wide']];
@@ -222,33 +301,51 @@ function drawStopList() {
     badge, h('span', { className: 'name', title: name }, name),
     h('select', { ariaLabel: `Size of ${name}`, onchange: (e) => { p.radius = Number(e.target.value) || undefined; changed(); } },
       ...sizes.map(([value, text]) => h('option', { value, selected: value === String(p.radius ?? '') }, text))),
+    list === state.stops && starButton(p, name),
     list === state.stops && i > 0 && h('button', { type: 'button', className: 'icon', ariaLabel: `Move ${name} earlier`, title: 'Move earlier', onclick: () => { list.splice(i - 1, 0, ...list.splice(i, 1)); changed(); } }, '↑'),
     h('button', { type: 'button', className: 'icon', ariaLabel: `Remove ${name}`, title: 'Remove', onclick: () => { list.splice(i, 1); changed(); } }, '✕'));
   $('stops').replaceChildren(
-    ...state.stops.map((p, i) => row(state.stops, p, i, h('span', { className: 'pin' }, String(i + 1)), p.label ?? p.street ?? 'Dropped pin', SIZES)),
+    ...state.stops.map((p, i) => row(state.stops, p, i, h('span', { className: 'pin' }, String(i + 1)), findFavorite(favorites, p)?.name ?? p.label ?? p.street ?? 'Dropped pin', SIZES)),
     ...state.avoid.map((p, i) => row(state.avoid, p, i, h('span', { className: 'pin no' }, '✕'), 'Stay out of here', AVOID_SIZES)));
 }
 
 let timer, lookup = 0;
+function resetSearch() {
+  clearTimeout(timer); lookup++;
+  $('query').value = ''; $('results').hidden = true;
+}
+
+function resultRow(point, detail, label = point.label) {
+  const choose = h('button', { type: 'button', onclick: () => {
+    resetSearch();
+    addStop(point);
+  } }, label, detail && h('small', {}, detail));
+  return h('li', {}, choose, starButton(point, label));
+}
+
 $('query').oninput = () => {
   clearTimeout(timer); lookup++;
   $('results').hidden = true;
   timer = setTimeout(search, 350);
 };
 $('search').onsubmit = (e) => { e.preventDefault(); clearTimeout(timer); const first = $('results').querySelector('button'); if (first && !$('results').hidden) first.click(); else search(); };
-document.addEventListener('click', (e) => { if (!$('search').contains(e.target)) $('results').hidden = true; });
+document.addEventListener('click', (e) => { if (!$('search').contains(e.target) && !editor.contains(e.target)) $('results').hidden = true; });
 $('search').onkeydown = (e) => { if (e.key === 'Escape') $('results').hidden = true; };
 
 async function search() {
   const q = $('query').value.trim(), id = ++lookup;
+  // Resolve a saved name locally, even offline. Typing beyond it resumes street search.
+  const matches = q ? favorites.filter(p => p.name.toLocaleLowerCase().startsWith(q.toLocaleLowerCase())) : [];
+  if (matches.length) {
+    $('results').hidden = false;
+    $('results').replaceChildren(...matches.slice(0, 6).map(p => resultRow(favoriteStop(p), 'Favorite', p.name)));
+    return;
+  }
   if (q.length < 3) { $('results').hidden = true; return; }
   const coords = q.split(',').map(t => t.trim() ? Number(t) : NaN);
   if (coords.length === 2 && Math.abs(coords[0]) <= 85 && Math.abs(coords[1]) <= 180) {
     $('results').hidden = false;
-    $('results').replaceChildren(h('li', {}, h('button', { type: 'button', onclick: () => {
-      $('query').value = ''; $('results').hidden = true;
-      addStop({ lat: coords[0], lng: coords[1], label: q });
-    } }, q)));
+    $('results').replaceChildren(resultRow({ lat: coords[0], lng: coords[1], label: q }));
     return;
   }
   // A partially typed coordinate is not a place-name query.
@@ -267,10 +364,8 @@ async function search() {
   items = items.filter(({ properties: p }) => { const k = `${p.name}|${p.housenumber}|${p.street}|${p.city}|${p.country}`; return !seen.has(k) && seen.add(k); });
   $('results').replaceChildren(...items.map(({ properties: p, geometry }) => {
     const street = [p.housenumber, p.street].filter(Boolean).join(' '), label = p.name ?? (street || 'Place');
-    return h('li', {}, h('button', { type: 'button', onclick: () => {
-      $('query').value = ''; $('results').hidden = true;
-      addStop({ lat: geometry.coordinates[1], lng: geometry.coordinates[0], label });
-    } }, label, h('small', {}, [street !== label && street, p.city !== label && p.city, p.country].filter(Boolean).join(', '))));
+    const detail = [street !== label && street, p.city !== label && p.city, p.country].filter(Boolean).join(', ');
+    return resultRow({ lat: geometry.coordinates[1], lng: geometry.coordinates[0], label }, detail);
   }));
 }
 
@@ -386,8 +481,7 @@ function restore(hash) {
   $('loop').checked = q.loop === '1'; $('distance').value = q.miles ?? ''; $('stairs').checked = q.stairs === '1'; $('trails').checked = q.trails !== '0';
 }
 function openPlan(hash) {
-  clearTimeout(timer); lookup++;
-  $('query').value = ''; $('results').hidden = true;
+  resetSearch();
   online = false;
   restore(hash);
   if (state.stops.length) fit(state.stops.map(p => [p.lng, p.lat]), { maxZoom: 14 });

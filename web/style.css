@@ -87,3 +87,30 @@ button { cursor: pointer; }
   #map { order: -1; height: 46dvh; position: sticky; top: 0; z-index: 2; }
   #panel { overflow: visible; border: 0; padding: 14px 16px 32px; }
 }
+
+#results li { display: flex; align-items: center; }
+#results button:first-child { min-width: 0; overflow-wrap: anywhere; }
+#results .star, #stops .star { display: grid; place-items: center; width: 38px; height: 40px; flex: none; color: var(--accent); }
+#favorites { display: flex; gap: 8px; overflow-x: auto; padding: 10px 3px 3px; margin: 0 -3px; scrollbar-width: thin; }
+.favorite { display: flex; flex: none; align-items: center; border-radius: 24px; background: #e6f4f0; color: #115e55; }
+.favorite button { display: flex; align-items: center; height: 40px; border: none; background: none; border-radius: 24px; font-size: 14px; font-weight: 600; }
+.favorite button:first-child { padding: 0 6px 0 13px; gap: 7px; }
+.favorite button:last-child { width: 38px; justify-content: center; font-size: 12px; }
+.favorite button:hover { background: #d4ebe5; }
+.favorite span { max-width: 155px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.favorite svg { width: 15px; height: 15px; }
+#favorite-editor { width: min(370px, 92vw); color: var(--ink); border: 0; border-radius: 20px; padding: 22px; box-shadow: 0 16px 60px #001e1b33; }
+#favorite-editor::backdrop { background: #09252166; }
+#favorite-title { font-size: 21px; margin: 0; }
+#favorite-coordinates { margin: 2px 0 18px; font-variant-numeric: tabular-nums; }
+#favorite-editor label { font-size: 14px; font-weight: 600; }
+#favorite-name { display: block; width: 100%; border: 1px solid #c4cecb; border-radius: 9px; padding: 10px; margin: 6px 0 4px; font-size: 16px; }
+#favorite-editor .chip { margin-right: 3px; padding: 7px 14px; border-radius: 24px; font-size: 14px; }
+#favorite-note { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
+#favorite-error, #favorite-remove { color: #b3261e; font-size: 14px; }
+#favorite-remove { display: block; margin: 12px auto 0; text-decoration: none; }
+#favorite-editor .actions button { min-height: 44px; }
+@media (max-width: 410px) {
+  #stops li { gap: 4px; }
+  #stops select { max-width: 86px; }
+}
