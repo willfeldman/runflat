@@ -1,19 +1,19 @@
-import { load } from '../src/index.js';
+import { loadFor } from '../src/index.js';
 
-const planner = load();
-planner.then((p) => postMessage({ ready: p.region }), (err) => postMessage({ failed: err.message }));
-
-let newest = 0;
-onmessage = async ({ data: { id, options } }) => {
+let newest = 0, pending;
+onmessage = async ({ data: { id, options, online } }) => {
   newest = id;
+  pending?.abort();
+  if (!options) return;
+  pending = new AbortController();
   try {
-    const { plan } = await planner;
-    // Let any newer request in the queue overtake this one before each slow step.
-    const pause = () => new Promise((ok) => setTimeout(ok));
-    await pause();
+    const { plan } = await loadFor(options, { online, signal: pending.signal });
     if (id !== newest) return;
+    pending = null; // keep the completed area available while editing stops
     postMessage({ id, result: plan({ ...options, bypasses: false }) });
-    await pause();
-    if (id === newest && !options.distance) postMessage({ id, result: plan(options), refined: true }); // adds ways around each hill
-  } catch (err) { postMessage({ id, error: err.message }); }
+    await new Promise(ok => setTimeout(ok));
+    if (id === newest && !options.distance) postMessage({ id, result: plan(options), refined: true });
+  } catch (err) {
+    if (id === newest) postMessage({ id, error: err.message, code: err.code });
+  }
 };

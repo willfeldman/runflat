@@ -8,10 +8,11 @@ body { margin: 0; }
 main { display: grid; grid-template-columns: 400px 1fr; height: 100dvh; }
 #panel { overflow-y: auto; padding: 18px 20px 28px; background: var(--bg); border-right: 1px solid var(--line); }
 #map { min-width: 0; }
-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
 h1 { font-size: 22px; letter-spacing: -.02em; margin: 0; }
 a { color: var(--accent); }
-header a { font-size: 13px; }
+header a, #clear { font-size: 13px; }
+#area { flex: 1; color: var(--soft); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -46,6 +47,13 @@ button { cursor: pointer; }
 #status { color: var(--soft); margin: 14px 0; }
 #status:empty { display: none; }
 #status.error { color: #b3261e; }
+.try { display: block; margin: 22px 0 6px; color: var(--ink); }
+.example { display: grid; width: 100%; text-align: left; gap: 2px 8px; grid-template-columns: 1fr auto; padding: 11px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; }
+.example b { color: var(--ink); font-weight: 600; }
+.example small { grid-row: 2; font-size: 13px; }
+.example::after { content: '↗'; color: var(--accent); grid-area: 1 / 2 / 3 / 3; align-self: center; font-size: 18px; }
+.example:hover, .example:focus-visible { background: var(--tint); }
+.download { display: block; margin-top: 12px; border: 0; border-radius: 8px; padding: 9px 16px; background: var(--accent); color: white; }
 
 #routes { display: grid; gap: 6px; margin-top: 14px; }
 .route { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; }

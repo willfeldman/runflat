@@ -4,6 +4,7 @@ import { KIND, open } from './format.js';
 const SPARE_NODES = 64;   // room for the points a request adds mid-block
 const SPARE_EDGES = 256;
 const CELL = 0.002;       // ~200 m lookup grid
+const CELL_METERS = distance(0, 0, CELL, 0);
 
 /**
  * How hard a slope is, beyond plain climbing: 0 up to a 6% grade, then rising
@@ -36,9 +37,10 @@ export class Graph {
     this.name = new Uint16Array(E + SPARE_EDGES);
     this.lines = new Array(E + SPARE_EDGES);               // per edge: { shape, knots }
 
-    let lat = 0, lng = 0, ele = 0;
+    let lat = 0, lng = 0, ele = 0, maxLatitude = 0;
     for (let i = 0; i < N; i++) {
       this.lat[i] = (lat += s()) / 1e6; this.lng[i] = (lng += s()) / 1e6; this.ele[i] = (ele += s()) / 10;
+      maxLatitude = Math.max(maxLatitude, Math.abs(this.lat[i]));
     }
     let from = 0;
     for (let e = 0; e < E; e++) {
@@ -46,7 +48,10 @@ export class Graph {
       const to = from + s(), kind = u(), name = u();
       const shape = [[this.lat[from], this.lng[from]]];
       let y = Math.round(shape[0][0] * 1e6), x = Math.round(shape[0][1] * 1e6);
-      for (let n = u(); n > 0; n--) shape.push([(y += s()) / 1e6, (x += s()) / 1e6]);
+      for (let n = u(); n > 0; n--) {
+        shape.push([(y += s()) / 1e6, (x += s()) / 1e6]);
+        maxLatitude = Math.max(maxLatitude, Math.abs(y / 1e6));
+      }
       shape.push([this.lat[to], this.lng[to]]);
       const knots = [[0, this.ele[from]]];
       let at = 0, h = Math.round(this.ele[from] * 10);
@@ -55,6 +60,8 @@ export class Graph {
       this.#setEdge(e, from, to, kind, name, shape, knots);
     }
     this.base = { nodes: N, edges: E };
+    // A degree of longitude is shortest at the poleward edge of the map.
+    this.longitudeScale = Math.cos(maxLatitude * Math.PI / 180);
     this.#buildIndex();
   }
 
@@ -76,38 +83,49 @@ export class Graph {
 
   #buildIndex() {
     this.cells = new Map();
-    let maxLatitude = 0;
+    this.minCol = Infinity; this.maxCol = -Infinity;
     for (let e = 0; e < this.edgeCount; e++) {
       const seen = new Set(), { shape } = this.lines[e];
       for (let i = 1; i < shape.length; i++) {
         const [a, b] = [shape[i - 1], shape[i]];
-        maxLatitude = Math.max(maxLatitude, Math.abs(a[0]), Math.abs(b[0]));
-        const n = Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / (CELL / 2)) || 1;
-        for (let k = 0; k <= n; k++) seen.add(cellKey(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n));
+        const dx = (b[1] - a[1]) * this.longitudeScale, dy = b[0] - a[0];
+        const n = Math.ceil(Math.max(Math.abs(dy), Math.abs(dx)) / (CELL / 2)) || 1;
+        for (let k = 0; k <= n; k++) {
+          const col = Math.floor((a[1] * this.longitudeScale + dx * k / n) / CELL);
+          const row = Math.floor((a[0] + dy * k / n) / CELL);
+          this.minCol = Math.min(this.minCol, col); this.maxCol = Math.max(this.maxCol, col);
+          seen.add(row * 1e6 + col);
+        }
       }
       for (const c of seen) { const list = this.cells.get(c); if (list) list.push(e); else this.cells.set(c, [e]); }
     }
-    // A degree of longitude is shortest at the poleward edge of the map.
-    this.longitudeScale = Math.cos(maxLatitude * Math.PI / 180);
   }
 
   /** Closest spot on the network: which edge, how far along it, and how far away. */
   nearest(lat, lng, maxMeters = 400) {
     let best = null;
-    const reach = Math.ceil(maxMeters / 170);
-    for (let ring = 0; ring <= reach; ring++) {
-      for (let dy = -ring; dy <= ring; dy++) for (let dx = -ring; dx <= ring; dx++) {
-        if (Math.max(Math.abs(dy), Math.abs(dx)) !== ring) continue;
-        for (const e of this.cells.get(cellKey(lat + dy * CELL, lng + dx * CELL)) ?? []) {
-          const hit = this.#locate(e, lat, lng);
-          // Prefer real streets and paths over a sidewalk or staircase that is only just closer.
-          const score = hit.meters + (this.kind[e] === KIND.sidewalk ? 10 : this.kind[e] === KIND.stairs ? 25 : 0);
-          if (!best || score < best.score) best = { edge: e, score, ...hit };
-        }
+    const checkCell = (row, col) => {
+      for (const e of this.cells.get(row * 1e6 + col) ?? []) {
+        const hit = this.#locate(e, lat, lng);
+        if (hit.meters > maxMeters) continue;
+        // Prefer real streets and paths over a sidewalk or staircase that is only just closer.
+        const score = hit.meters + (this.kind[e] === KIND.sidewalk ? 10 : this.kind[e] === KIND.stairs ? 25 : 0);
+        if (!best || score < best.score) best = { edge: e, score, ...hit };
       }
-      if (best && best.score < ring * 170) break;
+    };
+    // Start with the stop's own cell to bound the search by the best match so far.
+    const y = lat / CELL, x = lng * this.longitudeScale / CELL;
+    const row0 = Math.floor(y), col0 = Math.floor(x);
+    checkCell(row0, col0);
+    // Samples are at most half a cell apart. Pad by a quarter cell to include
+    // streets that cut across a corner. Clip to indexed columns even at a pole.
+    const radius = Math.min(maxMeters, best?.score ?? Infinity) / CELL_METERS;
+    const width = radius * this.longitudeScale / Math.cos(lat * Math.PI / 180) + 0.25;
+    const left = Math.max(this.minCol, Math.floor(x - width)), right = Math.min(this.maxCol, Math.floor(x + width));
+    for (let row = Math.floor(y - radius - 0.25); row <= Math.floor(y + radius + 0.25); row++) {
+      for (let col = left; col <= right; col++) if (row !== row0 || col !== col0) checkCell(row, col);
     }
-    return best && best.meters <= maxMeters ? best : null;
+    return best;
   }
 
   #locate(e, lat, lng) {
@@ -178,5 +196,3 @@ export class Graph {
   middle(e) { const { shape } = this.lines[e]; return shape.length === 2 ? [(shape[0][0] + shape[1][0]) / 2, (shape[0][1] + shape[1][1]) / 2] : shape[shape.length >> 1]; }
   tail(arc) { return this.head[arc ^ 1]; }
 }
-
-const cellKey = (lat, lng) => Math.floor(lat / CELL) * 1e6 + Math.floor(lng / CELL);

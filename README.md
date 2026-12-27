@@ -1,18 +1,20 @@
 # Runflat
 
-Finds running routes through the places you pick with fewer hills, and shows you every hill that's left. Built for San Francisco.
+Find a flatter way to run or walk. Compare distance, climbing and the steepest grade before you head out.
 
-**Try it:** https://willfeldman.github.io/runflat-sf/
+**[Open the map](https://willfeldman.github.io/runflat-sf/)** · [New York](https://willfeldman.github.io/runflat-sf/#s=40.758,-73.9855~Times%20Square%7C40.7794,-73.9631~The%20Met) · [Seattle](https://willfeldman.github.io/runflat-sf/#s=47.6096,-122.3422~Pike%20Place%20Market%7C47.6231,-122.3165~Capitol%20Hill) · [Lisbon](https://willfeldman.github.io/runflat-sf/#s=38.7076,-9.1366%7C38.716,-9.1355) · [Sydney](https://willfeldman.github.io/runflat-sf/#s=-33.8578,151.2153%7C-33.8642,151.2165)
+
+The planner includes San Francisco and central areas of Seattle, New York, Lisbon and Sydney. **For another place**, search for a landmark and city, paste coordinates or tap the map. Add a second stop or choose a loop distance, then choose **Download local map**. Runflat gets streets and elevation for the surrounding area and plans the route in your browser.
 
 ![Three routes from Union Square to Fisherman's Wharf, with the elevation profile and hills of the balanced one](docs/screenshot.jpg)
 
-Ask for Church & Market to the Panhandle and it works out [the Wiggle](https://en.wikipedia.org/wiki/The_Wiggle) by itself: 181 ft of climbing instead of 337, for 450 ft of extra running.
+In San Francisco, ask for Church & Market to the Panhandle and it works out [the Wiggle](https://en.wikipedia.org/wiki/The_Wiggle) by itself: 181 ft of climbing instead of 337, for 450 ft of extra running.
 
 - **Choices, not one answer.** You get up to four routes, from most direct to flattest, with what each one costs in distance and saves in climbing.
 - **Every hill spelled out.** Where it starts, how long, how much climbing, average and steepest grade, and what it would take to go around it. Sometimes the hill is worth it.
 - **Your path.** Run through exact spots or whole areas ("anywhere in this part of the park"), stay out of others, loop home on different streets, skip stairs or dirt.
 - **Or just a distance.** Ask for 4 miles from your door and it finds the flattest loops of about that length.
-- **Small.** No dependencies, no API keys, no routing server. The whole city, streets and elevation, is one 0.85 MB file, and most plans take well under a second. It runs in a browser tab, in Node, from the command line or as an HTTP API.
+- **Small.** No package dependencies, API keys or routing server. Each included graph is under 1 MB compressed. Only the matching map loads. The same engine works in a browser, Node, a command line or a self-hosted HTTP API.
 
 ## Use it
 
@@ -48,6 +50,24 @@ node bin/runflat.js 37.7955,-122.3937 --distance 4
 
 Add `--loop`, `--stairs`, `--no-trails`, `--avoid lat,lng,radius`, `--gpx run.gpx` for your watch, or `--json`. `--help` lists the rest.
 
+### Use another map
+
+The CLI picks the included map that contains your stops. It works offline by default. To fetch data for another area, add `--online`.
+
+```bash
+# Times Square to The Met, using the included New York map
+node bin/runflat.js 40.758,-73.9855 40.7794,-73.9631
+
+# Download streets and elevation near the Brandenburg Gate and plan in kilometers
+node bin/runflat.js --online --metric 52.5163,13.3777 52.5201,13.405
+
+# Save a reusable map of downtown Portland, Oregon. Bounds are south,west,north,east.
+node bin/runflat.js build --bbox 45.505,-122.69,45.535,-122.65 --name Portland --graph portland.graph.gz
+node bin/runflat.js --graph portland.graph.gz 45.519,-122.6793 45.523,-122.671
+```
+
+A saved graph contains streets, street names and elevations. You can move it between machines. Choose a box with room for detours. [See the data sources, map extents and rebuild instructions](data/README.md).
+
 ### HTTP API
 
 ```bash
@@ -57,6 +77,8 @@ node bin/runflat.js serve --port 8080
 ```bash
 curl 'http://localhost:8080/route?stops=37.7679,-122.4291%7C37.7727,-122.4545'
 ```
+
+Use `GET /region` to inspect the included maps and download setting. Start with `serve --graph portland.graph.gz` to use a single file, or `serve --online` to allow local downloads outside the bundled areas. Clients cannot select arbitrary files or enable downloads.
 
 `POST /route` takes the same options as JSON. `?format=gpx&route=flattest` returns a GPX file. GitHub Pages only hosts files, so the public site runs the engine in your browser; the API is for running yourself. It has no rate limiting, so put it behind something that does before opening it to the internet.
 
@@ -76,6 +98,21 @@ const { routes } = plan({
   loop: true,
 });
 ```
+
+For automatic selection, pass the same route options to `loadFor` and `plan`. The default uses only the five bundled maps. Pass `{ online: true }` to allow downloads for other areas. Each process or worker keeps the most recent bundled map and the most recent downloaded map in memory.
+
+```js
+import { loadFor } from './src/index.js';
+
+const options = {
+  stops: [{ lat: -33.8578, lng: 151.2153 }],
+  distance: 4800,
+};
+const planner = await loadFor(options, { online: true });
+console.log(planner.region.name, planner.plan(options).routes);
+```
+
+`load()` still opens San Francisco. `load(url)` opens a specific graph. `downloadMap([south, west, north, east], { name })` returns uncompressed graph bytes you can pass to `load(bytes)`. Both `loadFor` and `downloadMap` accept an optional abort `signal`.
 
 ## Options
 
@@ -100,8 +137,8 @@ Each route has `distance`, `gain`, `loss`, `maxGrade` (over 30 m), `steepDistanc
 
 ## How it works
 
-1. **Streets** come from OpenStreetMap: about 85,000 junctions and 134,000 stretches of street, path, trail and stairs.
-2. **Elevation** comes from the USGS lidar survey, sampled every 10 m along every street. Bridges and tunnels are interpolated between their ends, so the Golden Gate Bridge is a bridge and the Stockton Tunnel is flat.
+1. **Streets** come from OpenStreetMap. The builder connects paths and streets at junctions and keeps the largest connected network in the area.
+2. **Elevation** comes from USGS 3DEP in San Francisco and Mapzen Terrain Tiles elsewhere. The builder samples the ground along streets and interpolates bridge and tunnel heights between their ends.
 3. **Search** uses A* to reach a point and Dijkstra’s algorithm to reach every possible entrance to an area. A stretch costs its length adjusted for terrain plus a penalty for climbing. Steep climbing counts for more: past 6% the penalty grows, and at 12% each foot counts double. Running it at nine penalty levels gives the range from direct to flattest. Routes that are both longer and hillier than another are dropped.
 4. **The suggestion** is the route that's shortest if each foot of climbing counts as 12 ft of running.
 5. **Loops** go out through the easiest far points in each of twelve directions and come home on other streets, stretched or shrunk until the length is right. The flattest ones that don't mostly overlap are the ones you see.
@@ -111,12 +148,18 @@ Each route has `distance`, `gain`, `loss`, `maxGrade` (over 30 m), `steepDistanc
 
 - Routes follow the middle of the street. Use the sidewalk, and check for closures.
 - It knows whether a street is flat, not whether it's pleasant, well lit or safe.
-- Elevation can be off by a few feet, most noticeably under freeways and at retaining walls.
+- Elevation is an estimate. Trees, buildings, retaining walls and stacked roads can distort the terrain model, especially on short hills. Coverage and accuracy vary by area.
+- Each route uses one connected map. Disconnected islands can be missing even within [a map’s bounds](src/regions.js). Build a smaller graph around an island to route there.
+- New downloads cover up to 120 km² and 16 km per side, within 85° north or south and on one side of the date line. Automatic downloads include extra room around the stops. Long loops and widely spaced stops may exceed these limits.
 - Stops are visited in the order you give them.
 
-## Another city
+## Map requests and privacy
 
-Edit `scripts/region.mjs` and run `npm run build:data`. Elevation is US only. The download takes a few minutes, and the USGS server is often busy, so it retries; run it again and it picks up where it left off.
+The map page uses [MapLibre](https://maplibre.org) and requests visible tiles from [OpenFreeMap](https://openfreemap.org). Place searches send the search text and a rounded map center to [Photon](https://photon.komoot.io). Numeric coordinate pairs are handled locally. A shared link contains your stops and route settings.
+
+Downloading a local map sends a bounding box to [Overpass](https://overpass-api.de/) and tile coordinates to [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/). Automatic requests round the box outwards. Providers can see your IP address and the general area. Changing stops can trigger another download until you clear the route.
+
+Public services can be busy. For repeated use, save a graph once. For a public deployment, prebuild the areas you serve or run your own [Overpass instance](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html). You can pass its URL as `overpass` to `downloadMap`.
 
 ## Development
 
@@ -132,4 +175,4 @@ python3 -m http.server 4173
 
 ## Credits
 
-Code is [MIT](LICENSE). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the [ODbL](data/README.md). Elevation from [USGS 3DEP](https://www.usgs.gov/3d-elevation-program). The map page uses [MapLibre](https://maplibre.org), [OpenFreeMap](https://openfreemap.org) tiles and [Photon](https://photon.komoot.io) search; what you type in the search box is sent to Photon, and nothing else about your route leaves your browser except map tile requests.
+Code is [MIT](LICENSE). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the ODbL. See [map data and terrain credits](data/README.md) for attribution and reuse.

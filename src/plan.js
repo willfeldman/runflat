@@ -14,7 +14,8 @@ const DEFAULTS = {
 
 export class RouteError extends Error {}
 
-function check(options) {
+export function check(options) {
+  if (!options || typeof options !== 'object') throw new RouteError('Give route options with stops.');
   const o = { ...DEFAULTS, ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) };
   const bad = (m) => { throw new RouteError(m); };
   const place = (p, what) => {

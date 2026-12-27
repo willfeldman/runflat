@@ -11,19 +11,19 @@ const SECTORS = 12;
 const CLOSE_ENOUGH = 0.04; // of the requested length
 
 const CELL = 0.0004; // ~40 m, so the far sidewalk of the same street counts as the same street
-const cell = (lat, lng) => Math.round(lat / CELL) * 1e6 + Math.round((lng * 0.79) / CELL);
+const cell = (graph, lat, lng) => Math.round(lat / CELL) * 1e6 + Math.round((lng * graph.longitudeScale) / CELL);
 
 function markUsed(graph, arcs, used = new Set()) {
   for (const arc of arcs) {
     const { shape } = graph.lines[arc >> 1];
     for (let i = 1; i < shape.length; i++) {
       const [a, b] = [shape[i - 1], shape[i]], n = Math.ceil(distance(...a, ...b) / 20) || 1;
-      for (let k = 0; k <= n; k++) used.add(cell(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n));
+      for (let k = 0; k <= n; k++) used.add(cell(graph, a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n));
     }
   }
   return used;
 }
-const wasUsed = (graph, e, used) => used.has(cell(...graph.middle(e)));
+const wasUsed = (graph, e, used) => used.has(cell(graph, ...graph.middle(e)));
 
 const indexes = new WeakMap(); // graph -> which permanent edges have their middle in each cell
 function edgesByCell(graph) {
@@ -31,7 +31,7 @@ function edgesByCell(graph) {
   if (!index) {
     indexes.set(graph, (index = new Map()));
     for (let e = 0; e < graph.base.edges; e++) {
-      const c = cell(...graph.middle(e)), list = index.get(c);
+      const c = cell(graph, ...graph.middle(e)), list = index.get(c);
       if (list) list.push(e); else index.set(c, [e]);
     }
   }
@@ -84,7 +84,8 @@ export function planLoops(graph, sets, factor, o, notes) {
 
   const out = explore(graph, from, factor, penalty, spare * 0.75);
   const back = from === home ? out : explore(graph, home, factor, penalty, spare * 0.75);
-  const sector = (n) => Math.floor(((Math.atan2(graph.lat[n] - graph.lat[from], (graph.lng[n] - graph.lng[from]) * 0.79) / (2 * Math.PI) + 1) % 1) * SECTORS);
+  const east = Math.cos(graph.lat[from] * Math.PI / 180);
+  const sector = (n) => Math.floor(((Math.atan2(graph.lat[n] - graph.lat[from], (graph.lng[n] - graph.lng[from]) * east) / (2 * Math.PI) + 1) % 1) * SECTORS);
 
   const seen = new Map();
   /** In each direction, the easiest place whose estimated round trip is about `size` meters. */

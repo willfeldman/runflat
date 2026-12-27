@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Runflat: San Francisco runs with fewer hills</title>
+<title>Runflat · Find a flatter run or walk</title>
 <meta name="description" content="Pick the places you want to run through, or a distance to loop. See the flattest ways to do it, and every hill that's left.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23157a6e'/><path d='M4 21h6l4-7 4 7h10' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
@@ -14,10 +14,12 @@
   <section id="panel" aria-label="Route planner">
     <header>
       <h1>Runflat</h1>
+      <span id="area"></span>
+      <button id="clear" type="button" class="plain" hidden>Clear</button>
       <a href="https://github.com/willfeldman/runflat-sf">Code and API</a>
     </header>
     <form id="search" role="search">
-      <input id="query" type="search" placeholder="Add a place, or tap the map" autocomplete="off" aria-label="Add a place">
+      <input id="query" type="search" placeholder="Search anywhere or tap the map" autocomplete="off" aria-label="Add a place">
       <ul id="results" hidden></ul>
     </form>
     <ol id="stops"></ol>
@@ -28,7 +30,7 @@
       <label><input type="checkbox" id="trails" checked> Allow dirt trails</label>
       <button type="button" id="avoid" aria-pressed="false">Avoid an area</button>
     </div>
-    <p id="status" role="status"></p>
+    <div id="status" role="status"></div>
     <div id="routes" role="group" aria-label="Route choices"></div>
     <div id="detail"></div>
   </section>
