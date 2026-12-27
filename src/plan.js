@@ -2,7 +2,7 @@ import { KIND } from './format.js';
 import { distance } from './geo.js';
 import { describe } from './describe.js';
 import { planLoops, avoidUsed } from './loops.js';
-import { solve } from './search.js';
+import { minimumFactor, solve } from './search.js';
 
 /** Meters of detour worth taking to avoid one meter of climbing, from "ignore hills" to "anything but hills". */
 const LADDER = [0, 3, 6, 10, 16, 25, 40, 65, 110];
@@ -55,14 +55,14 @@ function terrain(graph, o) {
 }
 
 /** One route. For a loop, the last leg is steered away from streets already used. */
-function find(graph, stops, factor, climbPenalty, loop) {
-  if (!loop) return solve(graph, stops, factor, climbPenalty)?.arcs ?? null;
-  const out = solve(graph, stops, factor, climbPenalty);
+function find(graph, stops, factor, climbPenalty, loop, minFactor) {
+  const out = solve(graph, stops, factor, climbPenalty, minFactor);
+  if (!loop) return out?.arcs ?? null;
   if (!out) return null;
   const fresh = avoidUsed(graph, out.arcs, factor);
   const last = out.arcs.length ? graph.head[out.arcs.at(-1)] : stops[0][0];
   const first = out.arcs.length ? graph.tail(out.arcs[0]) : stops[0][0];
-  const home = solve(graph, [[last], [first]], fresh, climbPenalty);
+  const home = solve(graph, [[last], [first]], fresh, climbPenalty, minFactor);
   return home && [...out.arcs, ...home.arcs];
 }
 
@@ -113,7 +113,7 @@ function addBypasses(graph, route, arcs, search) {
       at += graph.length[arc >> 1];
     }
     let best = null;
-    for (const penalty of [route.climbPenalty, 10, 30, 80]) {
+    for (const penalty of new Set([route.climbPenalty, 10, 30, 80])) {
       if (penalty < route.climbPenalty) continue;
       const other = search(penalty, blocked);
       if (!other) continue;
@@ -171,15 +171,15 @@ export function plan(graph, options) {
       if (!routes.length) throw new RouteError('No loop starts there. Try a spot on a through street.');
       return answer(routes);
     }
+    const baseMin = minimumFactor(factor);
     const search = (penalty, blocked) => {
-      if (!blocked) return find(graph, sets, factor, penalty, o.loop);
-      const f = factor.slice();
-      for (const e of blocked) f[e] *= 30;
-      return find(graph, sets, f, penalty, o.loop);
+      const f = blocked ? factor.slice() : factor;
+      if (blocked) for (const e of blocked) f[e] *= 30;
+      return find(graph, sets, f, penalty, o.loop, baseMin);
     };
 
     const seen = new Map(), found = [];
-    for (const penalty of o.climbPenalty === null ? LADDER : [0, o.climbPenalty]) {
+    for (const penalty of o.climbPenalty === null ? LADDER : new Set([0, o.climbPenalty])) {
       const arcs = search(penalty);
       if (!arcs) throw new RouteError('Those stops are not connected by runnable streets.');
       if (!arcs.length) throw new RouteError('Those stops are all in the same place.');

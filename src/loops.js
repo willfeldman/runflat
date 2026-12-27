@@ -5,7 +5,7 @@
 // stretched or shrunk until its length is right, then the flattest different-looking ones win.
 import { describe } from './describe.js';
 import { distance } from './geo.js';
-import { explore, solve } from './search.js';
+import { explore, minimumFactor, solve } from './search.js';
 
 const SECTORS = 12;
 const CLOSE_ENOUGH = 0.04; // of the requested length
@@ -62,7 +62,9 @@ function join(legs, free) {
 
 export function planLoops(graph, sets, factor, o, notes) {
   const goal = o.distance, penalty = o.climbPenalty ?? 16;
-  const lead = sets.length > 1 ? solve(graph, sets, factor, penalty)?.arcs : [];
+  // Avoiding used streets only raises costs, so this lower bound works for every leg.
+  const minFactor = minimumFactor(factor);
+  const lead = sets.length > 1 ? solve(graph, sets, factor, penalty, minFactor)?.arcs : [];
   if (!lead) return [];
   const home = lead.length ? graph.tail(lead[0]) : sets[0][0];
   const from = lead.length ? graph.head[lead.at(-1)] : home;
@@ -70,7 +72,7 @@ export function planLoops(graph, sets, factor, o, notes) {
 
   const go = (a, b, legs) => {
     const arcs = legs.flat();
-    return solve(graph, [[a], [b]], arcs.length ? avoidUsed(graph, arcs, factor) : factor, penalty)?.arcs;
+    return solve(graph, [[a], [b]], arcs.length ? avoidUsed(graph, arcs, factor) : factor, penalty, minFactor)?.arcs;
   };
   const straightHome = lead.length ? go(from, home, [lead]) : null;
   if (lead.length && (!straightHome || lengthOf(graph, straightHome) > spare * 1.1)) {

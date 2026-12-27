@@ -38,23 +38,39 @@ class Heap {
  * @param targets nodes to reach
  * @returns { costs: Map(target -> total cost), via: arc used to enter each node (-1 at a seed) }
  */
-function spread(graph, seeds, targets, factor, climbPenalty) {
+function spread(graph, seeds, targets, factor, climbPenalty, minFactor) {
   const { first, next, head, hill, length } = graph;
   const best = new Float64Array(graph.nodeCount).fill(Infinity);
   const via = new Int32Array(graph.nodeCount).fill(-1);
+  // A* for a single destination. Even the cheapest street can't beat a straight
+  // line at the map's smallest longitude scale. Round down for Float32 lengths.
+  // For an area, use Dijkstra so all entry points carry their cost into the next leg.
+  const target = targets[0], scale = targets.length === 1 ? 111194 * minFactor : 0;
+  const remaining = (n) => {
+    if (!scale) return 0;
+    const x = (graph.lng[n] - graph.lng[target]) * graph.longitudeScale, y = graph.lat[n] - graph.lat[target];
+    return Math.sqrt(x * x + y * y) * scale;
+  };
   const waiting = new Set(targets), costs = new Map(), heap = new Heap();
-  for (const [node, cost] of seeds) { best[node] = cost; heap.push(cost, node); }
+  for (const [node, cost] of seeds) { best[node] = cost; heap.push(cost + remaining(node), node); }
   while (heap.size && waiting.size) {
-    const [cost, node] = heap.pop();
-    if (cost > best[node]) continue;
+    const [priority, node] = heap.pop(), cost = best[node];
+    if (priority > cost + remaining(node)) continue;
     if (waiting.delete(node)) costs.set(node, cost);
     for (let arc = first[node]; arc !== -1; arc = next[arc]) {
       const e = arc >> 1, to = head[arc];
       const total = cost + length[e] * factor[e] + climbPenalty * hill[arc];
-      if (total < best[to]) { best[to] = total; via[to] = arc; heap.push(total, to); }
+      if (total < best[to]) { best[to] = total; via[to] = arc; heap.push(total + remaining(to), to); }
     }
   }
   return { costs, via };
+}
+
+/** Lower bound on cost per meter, across all types of terrain. */
+export function minimumFactor(factor) {
+  let min = factor[0] ?? 0;
+  for (let e = 1; e < factor.length; e++) min = Math.min(min, factor[e]);
+  return min;
 }
 
 /**
@@ -63,11 +79,11 @@ function spread(graph, seeds, targets, factor, climbPenalty) {
  * and not just leg by leg.
  * @returns { arcs, cost, legEnds } or null when the stops aren't connected
  */
-export function solve(graph, stops, factor, climbPenalty) {
+export function solve(graph, stops, factor, climbPenalty, minFactor = minimumFactor(factor)) {
   let costs = new Map(stops[0].map((n) => [n, 0]));
   const legs = [];
   for (const targets of stops.slice(1)) {
-    const leg = spread(graph, costs, targets, factor, climbPenalty);
+    const leg = spread(graph, costs, targets, factor, climbPenalty, minFactor);
     if (!leg.costs.size) return null;
     legs.push(leg.via);
     costs = leg.costs;

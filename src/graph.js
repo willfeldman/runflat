@@ -76,15 +76,19 @@ export class Graph {
 
   #buildIndex() {
     this.cells = new Map();
+    let maxLatitude = 0;
     for (let e = 0; e < this.edgeCount; e++) {
       const seen = new Set(), { shape } = this.lines[e];
       for (let i = 1; i < shape.length; i++) {
         const [a, b] = [shape[i - 1], shape[i]];
+        maxLatitude = Math.max(maxLatitude, Math.abs(a[0]), Math.abs(b[0]));
         const n = Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / (CELL / 2)) || 1;
         for (let k = 0; k <= n; k++) seen.add(cellKey(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n));
       }
       for (const c of seen) { const list = this.cells.get(c); if (list) list.push(e); else this.cells.set(c, [e]); }
     }
+    // A degree of longitude is shortest at the poleward edge of the map.
+    this.longitudeScale = Math.cos(maxLatitude * Math.PI / 180);
   }
 
   /** Closest spot on the network: which edge, how far along it, and how far away. */
