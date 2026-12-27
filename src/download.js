@@ -41,7 +41,7 @@ async function streets(bounds, endpoint, fetch, signal) {
   const data = `[out:json][timeout:60];way["highway"](${bounds.join(',')});out body geom;`;
   const response = await fetch(endpoint, {
     method: 'POST', body: new URLSearchParams({ data }), signal,
-    headers: typeof process !== 'undefined' && process.versions?.node ? { 'User-Agent': 'Runflat/1.0 (https://github.com/willfeldman/runflat-sf)' } : {},
+    headers: typeof process !== 'undefined' && process.versions?.node ? { 'User-Agent': 'Runflat/1.0 (https://github.com/willfeldman/runflat)' } : {},
   });
   if (!response.ok) throw new Error(`Could not load streets (HTTP ${response.status}). Try again later.`);
   const osm = await response.json();

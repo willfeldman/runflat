@@ -9,7 +9,7 @@ const HELP = {
     'GET /region': 'The selected map, or the default map with bundled regions and online status',
   },
   options: 'distance (loops of that many meters from the first stop), loop, stairs, trails, avoid, maxDetour, maxRoutes, climbPenalty, bypasses; format=gpx with route=<id>',
-  docs: 'https://github.com/willfeldman/runflat-sf',
+  docs: 'https://github.com/willfeldman/runflat',
 };
 const MAX_BODY = 64 * 1024;
 
