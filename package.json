@@ -1,7 +1,7 @@
 {
   "name": "runflat-sf",
   "version": "1.0.0",
-  "description": "Finds running routes with fewer hills, and shows you the hills that are left. Built for San Francisco.",
+  "description": "Plan flatter runs and walks with OpenStreetMap and elevation data. Includes five city maps and supports local map downloads.",
   "type": "module",
   "license": "MIT",
   "repository": "github:willfeldman/runflat-sf",

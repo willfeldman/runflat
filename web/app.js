@@ -1,4 +1,5 @@
 import { toGPX } from '../src/gpx.js';
+import { regions } from '../src/regions.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
@@ -35,21 +36,23 @@ const NAMES = { direct: 'Most direct', balanced: 'Balanced', flattest: 'Flattest
 const loopMiles = () => { const n = Number($('distance').value); return n >= 0.5 && n <= 30 ? n : null; };
 const enough = () => state.stops.length > 1 || (state.stops.length === 1 && loopMiles());
 
-const EXAMPLES = [
-  ['A flat 4 miles from the Ferry Building', 's=37.79550,-122.39370~Ferry Building&miles=4'],
-  ['Church and Market to the Panhandle', 's=37.76790,-122.42910~Church and Market|37.77270,-122.45450~The Panhandle'],
-  ['Union Square to Fisherman’s Wharf', 's=37.78790,-122.40750~Union Square|37.80800,-122.41770~Fisherman’s Wharf'],
-  ['Ferry Building loop through Golden Gate Park', 's=37.79550,-122.39370~Ferry Building|37.77000,-122.46800,500~Golden Gate Park&loop=1'],
-];
+// One runnable example per bundled map. The same fragment works as a shared link.
+const EXAMPLES = {
+  sf: 's=37.76790,-122.42910~Church and Market|37.77270,-122.45450~The Panhandle',
+  seattle: 's=47.60960,-122.34220~Pike Place Market|47.62310,-122.31650~Capitol Hill',
+  nyc: 's=40.75800,-73.98550~Times Square|40.77940,-73.96310~The Met',
+  lisbon: 's=38.70760,-9.13660~Praça do Comércio|38.71600,-9.13550~Mouraria',
+  sydney: 's=-33.85780,151.21530~Opera House|-33.86420,151.21650~Royal Botanic Garden',
+};
 
 const state = { stops: [], avoid: [], result: null, route: null, avoiding: false };
 
 // ---------- map ----------
 const map = new maplibregl.Map({
   container: 'map', style: 'https://tiles.openfreemap.org/styles/positron',
-  center: [-122.4394, 37.7649], zoom: 11.8, attributionControl: false,
+  center: [...regions[0].center].reverse(), zoom: 11.8, attributionControl: false,
 });
-map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Elevation: USGS 3DEP' }));
+map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Elevation: USGS 3DEP · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles</a>' }));
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'top-right');
 const empty = { type: 'FeatureCollection', features: [] };
@@ -66,10 +69,11 @@ const mapReady = new Promise((ok) => map.on('load', () => {
 map.getCanvas().style.cursor = 'crosshair';
 
 map.on('click', (e) => {
-  const { lat, lng } = e.lngLat;
+  const { lat, lng } = e.lngLat.wrap();
   if (state.avoiding) { state.avoid.push({ lat, lng, radius: 200 }); setAvoiding(false); return changed(); }
   const hit = map.getLayer('others') && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['others'] })[0];
-  if (hit) return select(state.result.routes[hit.properties.index]);
+  const alternative = hit && state.result?.routes[hit.properties.index];
+  if (alternative) return select(alternative);
   addStop({ lat, lng });
 });
 
@@ -86,7 +90,7 @@ async function drawStops() {
   markers.forEach((m) => m.remove());
   const pin = (p, el) => {
     const m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([p.lng, p.lat]).addTo(map);
-    m.on('dragend', () => { const { lat, lng } = m.getLngLat(); Object.assign(p, { lat, lng, label: undefined }); changed(); });
+    m.on('dragend', () => { const { lat, lng } = m.getLngLat().wrap(); Object.assign(p, { lat, lng, label: undefined }); changed(); });
     el.addEventListener('click', (e) => e.stopPropagation());
     return m;
   };
@@ -129,18 +133,28 @@ function fit(coords, options = {}) {
 
 // ---------- planning ----------
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-let latest = 0, ready = false;
+let latest = 0, online = false;
 worker.onerror = () => status('The route planner could not start. Try a current version of your browser.', true);
 worker.onmessage = ({ data }) => {
-  if (data.ready) { ready = true; if (!enough()) invite(); return; }
-  if (data.failed) return status(`${data.failed} Reload to try again.`, true);
   if (data.id !== latest) return; // an older request finished late
-  if (data.error) { state.result = state.route = null; status(data.error, true); return render(); }
+  if (data.error) {
+    state.result = state.route = null;
+    render();
+    if (data.code === 'MAP_REQUIRED') {
+      status('Download streets and elevation for this route? Overpass and Terrain Tiles receive the surrounding map area. Editing stops may load more data.');
+      $('status').append(h('button', { type: 'button', className: 'download', onclick: () => { online = true; changed(); } }, 'Download local map'));
+    } else {
+      status(data.error, true);
+      if (online) $('status').append(h('button', { type: 'button', className: 'chip', onclick: changed }, 'Try again'));
+    }
+    return;
+  }
   const chosen = data.refined && state.route?.id;
   if (chosen === 'detour') return;
   state.result = data.result;
   data.result.stops.forEach((p, i) => { state.stops[i].street = p.street; });
   status(data.result.notes.join(' '));
+  $('area').textContent = data.result.region;
   state.route = data.result.routes.find((r) => (chosen ? r.id === chosen : r.recommended)) ?? data.result.routes[0];
   if (data.refined) return drawCards(), drawRoutes(), drawDetail();
   drawStopList(); render();
@@ -150,9 +164,17 @@ worker.onmessage = ({ data }) => {
 function changed() {
   drawStops(); drawStopList(); save();
   latest++;
-  if (!enough()) { state.result = state.route = null; render(); return invite(); }
-  status(ready ? 'Finding routes…' : 'Loading the San Francisco map…');
-  worker.postMessage({ id: latest, options: {
+  $('clear').hidden = !state.stops.length && !state.avoid.length;
+  $('area').textContent = '';
+  if (!state.stops.length) online = false;
+  state.result = state.route = null;
+  render();
+  if (!enough()) {
+    worker.postMessage({ id: latest });
+    return invite();
+  }
+  status(online ? 'Loading streets and elevation…' : 'Finding routes…');
+  worker.postMessage({ id: latest, online, options: {
     stops: state.stops.map(({ lat, lng, radius }) => ({ lat, lng, radius })), avoid: state.avoid,
     loop: $('loop').checked, distance: loopMiles() && loopMiles() * 1609.344, stairs: $('stairs').checked ? 'allow' : 'avoid', trails: $('trails').checked ? 'allow' : 'avoid',
   } });
@@ -164,12 +186,26 @@ function invite() {
     status('Add one more place, or run a loop from here: ');
     return $('status').append(...[3, 4, 6, 8].map((n) => h('button', { type: 'button', className: 'chip', onclick: () => { $('distance').value = n; changed(); } }, `${n} mi`)));
   }
-  status('');
-  $('status').append('Pick two or more places to run between, or one place and a loop length. Or try one of these:', ...EXAMPLES.map(([name, hash]) =>
-    h('button', { type: 'button', className: 'plain', style: 'display:block', onclick: () => { restore(hash); changed(); } }, name)));
+  status('Choose two stops, or one place and a loop length. You can download a local map outside the included areas.');
+  $('status').append(h('strong', { className: 'try' }, 'Try a route'));
+  for (const { id, name } of regions) {
+    const hash = EXAMPLES[id];
+    if (!hash) continue;
+    const places = hash.split('|').map(p => p.split('~')[1]).join(' → ');
+    $('status').append(h('button', { type: 'button', className: 'example', onclick: () => openPlan(hash) },
+      h('b', {}, name), h('small', {}, places)));
+  }
 }
 
-function addStop(stop) { state.stops.push(stop); changed(); }
+function addStop(stop) {
+  state.stops.push(stop);
+  if (state.stops.length === 1) fit([[stop.lng, stop.lat]], { maxZoom: 14 });
+  changed();
+}
+$('clear').onclick = () => {
+  setAvoiding(false);
+  openPlan('');
+};
 function setAvoiding(on) {
   state.avoiding = on; $('avoid').setAttribute('aria-pressed', on);
   $('avoid').textContent = on ? 'Tap the map to place it' : 'Avoid an area';
@@ -194,31 +230,47 @@ function drawStopList() {
 }
 
 let timer, lookup = 0;
-$('query').oninput = () => { clearTimeout(timer); timer = setTimeout(search, 250); };
-$('search').onsubmit = (e) => { e.preventDefault(); const first = $('results').querySelector('button'); if (first && !$('results').hidden) first.click(); else search(); };
+$('query').oninput = () => {
+  clearTimeout(timer); lookup++;
+  $('results').hidden = true;
+  timer = setTimeout(search, 350);
+};
+$('search').onsubmit = (e) => { e.preventDefault(); clearTimeout(timer); const first = $('results').querySelector('button'); if (first && !$('results').hidden) first.click(); else search(); };
 document.addEventListener('click', (e) => { if (!$('search').contains(e.target)) $('results').hidden = true; });
 $('search').onkeydown = (e) => { if (e.key === 'Escape') $('results').hidden = true; };
 
 async function search() {
   const q = $('query').value.trim(), id = ++lookup;
   if (q.length < 3) { $('results').hidden = true; return; }
+  const coords = q.split(',').map(t => t.trim() ? Number(t) : NaN);
+  if (coords.length === 2 && Math.abs(coords[0]) <= 85 && Math.abs(coords[1]) <= 180) {
+    $('results').hidden = false;
+    $('results').replaceChildren(h('li', {}, h('button', { type: 'button', onclick: () => {
+      $('query').value = ''; $('results').hidden = true;
+      addStop({ lat: coords[0], lng: coords[1], label: q });
+    } }, q)));
+    return;
+  }
+  // A partially typed coordinate is not a place-name query.
+  if (/^[\d.\s,+-]+$/.test(q)) { $('results').hidden = true; return; }
   let items;
   try {
-    const res = await fetch(`https://photon.komoot.io/api/?${new URLSearchParams({ q, limit: 6, lat: 37.765, lon: -122.44, bbox: '-122.525,37.685,-122.35,37.835' })}`);
+    const { lat, lng } = map.getCenter().wrap();
+    const res = await fetch(`https://photon.komoot.io/api/?${new URLSearchParams({ q, limit: 6, lat: lat.toFixed(2), lon: lng.toFixed(2) })}`);
     if (!res.ok) throw new Error();
     items = (await res.json()).features;
   } catch { items = null; }
-  if (id !== lookup) return;
+  if (id !== lookup || q !== $('query').value.trim()) return;
   $('results').hidden = false;
-  if (!items?.length) return $('results').replaceChildren(h('li', { className: 'soft', style: 'padding:8px' }, items ? 'Nothing found in San Francisco. You can tap the map instead.' : 'Search is not responding. You can tap the map instead.'));
+  if (!items?.length) return $('results').replaceChildren(h('li', { className: 'soft', style: 'padding:8px' }, items ? 'No matching places. You can tap the map instead.' : 'Search is not responding. You can tap the map instead.'));
   const seen = new Set();
-  items = items.filter(({ properties: p }) => { const k = `${p.name}|${p.housenumber}|${p.street}`; return !seen.has(k) && seen.add(k); });
+  items = items.filter(({ properties: p }) => { const k = `${p.name}|${p.housenumber}|${p.street}|${p.city}|${p.country}`; return !seen.has(k) && seen.add(k); });
   $('results').replaceChildren(...items.map(({ properties: p, geometry }) => {
     const street = [p.housenumber, p.street].filter(Boolean).join(' '), label = p.name ?? (street || 'Place');
     return h('li', {}, h('button', { type: 'button', onclick: () => {
       $('query').value = ''; $('results').hidden = true;
       addStop({ lat: geometry.coordinates[1], lng: geometry.coordinates[0], label });
-    } }, label, h('small', {}, [street !== label && street, p.district ?? p.city].filter(Boolean).join(', '))));
+    } }, label, h('small', {}, [street !== label && street, p.city !== label && p.city, p.country].filter(Boolean).join(', '))));
   }));
 }
 
@@ -267,6 +319,7 @@ function drawDetail() {
     isDetour ? h('button', { type: 'button', className: 'plain', onclick: () => select(state.result.routes.find((x) => x.recommended) ?? state.result.routes[0]) }, 'Back to the route choices') : '',
     h('p', { className: 'soft' }, `Takes about as much energy as ${miles(r.flatEquivalent)} on flat ground.${r.steepDistance > 30 ? ` ${near(r.steepDistance)} of it is steep uphill (8% or more).` : ''}${r.stairs > 10 ? ` Includes ${near(r.stairs)} of stairs.` : ''}${r.repeated > 100 ? ` ${near(r.repeated)} of it repeats streets you’ve already run.` : ''}`),
     chart(r), h('div', { id: 'readout' }),
+    state.result.region !== regions[0].name && h('small', { className: 'soft' }, 'Terrain estimates can include buildings and trees, especially on short climbs.'),
     h('div', { className: 'legend' }, ...BANDS.map(([, color, name]) => h('span', {}, h('i', { style: `background:${color}` }), name)), h('span', {}, h('i', { style: `background:${DOWN}` }), 'Downhill')),
     h('h2', {}, r.climbs.length ? `${r.climbs.length} ${r.climbs.length === 1 ? 'hill' : 'hills'}` : 'No real hills'),
     h('ul', { className: 'hills' }, ...hills),
@@ -328,11 +381,17 @@ function restore(hash) {
   const points = (text = '') => text.split(/\||%7C/i).filter(Boolean).map((part) => { // some apps escape pasted links
     const [where, label] = part.split(/~|%7E/i), [lat, lng, radius] = decode(where).split(',').map(Number);
     return { lat, lng, radius: radius || undefined, label: label && decode(label) };
-  }).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  }).filter((p) => Math.abs(p.lat) <= 85 && Math.abs(p.lng) <= 180);
   state.stops = points(q.s); state.avoid = points(q.avoid).map((p) => ({ ...p, radius: p.radius ?? 200 }));
   $('loop').checked = q.loop === '1'; $('distance').value = q.miles ?? ''; $('stairs').checked = q.stairs === '1'; $('trails').checked = q.trails !== '0';
 }
-addEventListener('hashchange', () => { restore(location.hash.slice(1)); changed(); });
-
-restore(location.hash.slice(1));
-if (state.stops.length) changed(); else { drawStopList(); status('Loading the San Francisco map…'); }
+function openPlan(hash) {
+  clearTimeout(timer); lookup++;
+  $('query').value = ''; $('results').hidden = true;
+  online = false;
+  restore(hash);
+  if (state.stops.length) fit(state.stops.map(p => [p.lng, p.lat]), { maxZoom: 14 });
+  changed();
+}
+addEventListener('hashchange', () => openPlan(location.hash.slice(1)));
+openPlan(location.hash.slice(1));
