@@ -2,7 +2,7 @@
 
 Find a flatter way to run or walk. Compare distance, climbing and the steepest grade before you head out.
 
-**[Open the map](https://willfeldman.github.io/runflat/)** · [iPhone and Apple Watch](https://runflat.willfeldman.com/) · [New York](https://willfeldman.github.io/runflat/#s=40.758,-73.9855~Times%20Square%7C40.7794,-73.9631~The%20Met) · [Seattle](https://willfeldman.github.io/runflat/#s=47.6096,-122.3422~Pike%20Place%20Market%7C47.6231,-122.3165~Capitol%20Hill) · [Lisbon](https://willfeldman.github.io/runflat/#s=38.7076,-9.1366%7C38.716,-9.1355) · [Sydney](https://willfeldman.github.io/runflat/#s=-33.8578,151.2153%7C-33.8642,151.2165)
+**[Open the map](https://willfeldman.github.io/runflat/)** · **[App Store](https://apps.apple.com/us/app/runflat-low-hill-routes/id6852584254)** · [iPhone and Apple Watch](https://runflat.willfeldman.com/) · [New York](https://willfeldman.github.io/runflat/#s=40.758,-73.9855~Times%20Square%7C40.7794,-73.9631~The%20Met) · [Seattle](https://willfeldman.github.io/runflat/#s=47.6096,-122.3422~Pike%20Place%20Market%7C47.6231,-122.3165~Capitol%20Hill) · [Lisbon](https://willfeldman.github.io/runflat/#s=38.7076,-9.1366%7C38.716,-9.1355) · [Sydney](https://willfeldman.github.io/runflat/#s=-33.8578,151.2153%7C-33.8642,151.2165)
 
 The planner includes San Francisco and central areas of Seattle, New York, Lisbon and Sydney. **For another place**, search for a landmark and city, paste coordinates or tap the map. Add a second stop or choose a loop distance, then choose **Download local map**. Runflat gets streets and elevation for the surrounding area and plans the route in your browser.
 
